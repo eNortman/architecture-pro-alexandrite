@@ -1,0 +1,54 @@
+@startuml
+
+
+actor "Operator / Seller" as User
+participant "CRM / MES Frontend" as UI
+participant "API Layer\n(CRM API / MES API)" as API
+database "Redis\n(Cache Layer)" as Cache
+database "PostgreSQL\n(Main DB)" as DB
+
+== СЦЕНАРИЙ 1: Чтение списка заказов (Cache-Aside) ==
+
+User -> UI: Открывает список заказов
+UI -> API: GET /orders
+activate API
+
+API -> Cache: Проверить кэш (Get orders_list)
+activate Cache
+Cache -->> API: [Cache Miss] (Данных нет)
+deactivate Cache
+
+API -> DB: SELECT * FROM orders
+activate DB
+DB -->> API: Результат (List of Orders)
+deactivate DB
+
+API -> Cache: Сохранить в кэш (Set orders_list + TTL)
+activate Cache
+Cache -->> API: OK
+deactivate Cache
+
+API -->> UI: 200 OK (Список заказов)
+deactivate API
+
+== СЦЕНАРИЙ 2: Изменение статуса заказа (Инвалидация) ==
+
+User -> UI: Меняет статус заказа на "В работе"
+UI -> API: PATCH /order/{id} (status: "in_progress")
+activate API
+
+API -> DB: UPDATE order_status ...
+activate DB
+DB -->> API: Успешное обновление
+deactivate DB
+
+note over API, Cache: Удаляем старые данные из кэша,\nчтобы избежать рассинхрона
+API -> Cache: Удалить ключ (Delete orders_list)
+activate Cache
+Cache -->> API: OK
+deactivate Cache
+
+API -->> UI: 200 OK (Статус обновлен)
+deactivate API
+
+@enduml
